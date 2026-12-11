@@ -22,6 +22,56 @@ int is_transpose(int M, int N, int A[N][M], int B[M][N]);
 char transpose_submit_desc[] = "Transpose submission";
 void transpose_submit(int M, int N, int A[N][M], int B[M][N])
 {
+    int line[8];
+    /* A cache line holds eight ints. For aligned square matrices,
+     * choose the traversal from the number of rows per set cycle. */
+    if (M == N && M % 8 == 0 && M / 8 % 8 == 4) {
+        for (int row = 0; row < N; row += 8) {
+            for (int col = 0; col < M; col += 8) {
+                for (int i = row; i < row + 8; ++i) {
+                    for (int j = 0; j < 8; ++j)
+                        line[j] = A[i][col + j];
+                    for (int j = 0; j < 8; ++j)
+                        B[col + j][i] = line[j];
+                }
+            }
+        }
+    } else if (M == N && M % 8 == 0 && M / 8 % 16 == 8) {
+        for (int row = 0; row < N; row += 8) {
+            for (int col = 0; col < M; col += 8) {
+                /* Fill the top left and park the top right beside it. */
+                for (int i = 0; i < 4; ++i) {
+                    for (int j = 0; j < 8; ++j)
+                        line[j] = A[row + i][col + j];
+                    for (int j = 0; j < 4; ++j) {
+                        B[col + j][row + i] = line[j];
+                        B[col + j][row + i + 4] = line[j + 4];
+                    }
+                }
+                for (int j = 0; j < 4; ++j) {
+                    for (int i = 0; i < 4; ++i) {
+                        line[i] = A[row + i + 4][col + j];
+                        line[i + 4] = B[col + j][row + i + 4];
+                    }
+                    for (int i = 0; i < 4; ++i)
+                        B[col + j][row + i + 4] = line[i];
+                    for (int i = 0; i < 4; ++i)
+                        B[col + j + 4][row + i] = line[i + 4];
+                }
+                for (int i = 4; i < 8; ++i)
+                    for (int j = 4; j < 8; ++j)
+                        B[col + j][row + i] = A[row + i][col + j];
+            }
+        }
+    } else {
+        for (int row = 0; row < N; row += 16) {
+            for (int col = 0; col < M; col += 8) {
+                for (int i = row; i < N && i - row < 16; ++i)
+                    for (int j = col; j < M && j - col < 8; ++j)
+                        B[j][i] = A[i][j];
+            }
+        }
+    }
 }
 
 /*
